@@ -5,7 +5,7 @@ A REST API for a restaurant's online menu and ordering. It's built with Node.js 
 - **Menu**: categories and items, with prices, tags (vegan, gluten-free, …), images and an available/sold-out flag
 - **Item options**: sizes, sides, extras and toppings, each with its own price and rules (e.g. "choose 1 size", "up to 3 extras")
 - **WhatsApp ordering**: customers order by chatting to the store's WhatsApp number. A bot shows the menu, takes the order and confirms it, and customers get a message when it's ready. "Talk to staff" hands the chat to a person.
-- **Staff page** (`/staff`): new orders with a sound alert, WhatsApp chats to reply to, and sold-out switches. It works on a phone or tablet.
+- **Staff page** (`/staff`): new orders with a sound alert, WhatsApp chats to reply to, sold-out switches, and the store's name, opening hours and closed days. It works on a phone or tablet.
 - **Opening hours**: a weekly schedule (with lunch/dinner shifts and shifts past midnight), holiday closures, an order cut-off before closing, and pickup/delivery time slots so customers can order for later
 - **Ordering**: pickup or delivery. The server works out prices, tax, delivery fee and a minimum delivery order. Customers can price a cart before placing it.
 - **Order tracking**: customers look up or cancel their order with a short private code. Staff move orders through a fixed set of status steps.
@@ -20,9 +20,14 @@ npm start                 # http://localhost:3000  ·  staff page: http://localh
 npm test
 ```
 
-`.env.example` is already set up for a South African store: Johannesburg time, rands, and 15% VAT included in menu prices.
+`.env.example` has example settings for a store in South Africa (Johannesburg time, rands, 15% VAT included in menu prices). Change them to suit your store.
 
-On first start the database (`restaurant.db`) gets a sample menu, with options, and the store's trading hours (Mon–Fri 07:30–18:30, Sat 08:00–17:00, Sun 09:00–15:00). Set `TIMEZONE` to where the restaurant is, or the hours will be read in the server's time zone.
+On first start the database (`restaurant.db`) gets:
+- a sample menu, with options (replace it with [your own menu](#loading-your-menu)),
+- a random placeholder store name, like "Copper Fern Kitchen", which you can rename on the staff page,
+- **no opening hours**. Until you set them on the staff page (**Store** tab), orders are accepted at any time, and the staff page reminds you to set them.
+
+Set `TIMEZONE` to where the restaurant is, or the hours will be read in the server's time zone.
 
 Databases from the earlier version are upgraded automatically on start. They have no opening hours, so they stay open around the clock until you set some.
 
@@ -36,7 +41,7 @@ Databases from the earlier version are upgraded automatically on start. They hav
 | `TAX_RATE_BPS` | `825` | Tax in basis points (825 = 8.25%) |
 | `DELIVERY_FEE_CENTS` | `499` | Flat delivery fee |
 | `MIN_DELIVERY_ORDER_CENTS` | `1500` | Minimum subtotal for delivery |
-| `STORE_NAME` | `Our Restaurant` | Shown to customers on WhatsApp and on the staff page |
+| `STORE_NAME` | — | Fixes the store name. Leave unset to manage the name on the staff page. |
 | `CURRENCY_SYMBOL` | `$` | e.g. `R` |
 | `PRICES_INCLUDE_TAX` | `false` | `true` when menu prices already include VAT. Orders then show the VAT portion without adding it. |
 | `PAYMENT_NOTE` | "Please pay at the counter when you collect." | Shown on WhatsApp after ordering |
@@ -63,6 +68,7 @@ All money values are **integer cents** (`1599` = $15.99).
 | GET | `/api/categories/:id` | One category |
 | GET | `/api/items` | List items. Filters: `category_id`, `q` (search), `tag`, `available=true\|false` |
 | GET | `/api/items/:id` | One item |
+| GET | `/api/store` | Store name, time zone and currency symbol |
 | GET | `/api/hours` | Weekly hours, upcoming closures, and `open_now` / `accepting_asap_orders` / `closes_at` / `next_opens_at` |
 | GET | `/api/hours/slots?date=YYYY-MM-DD` | Pickup/delivery times available on a date (default today) |
 | POST | `/api/orders/quote` | Price a cart without ordering |
@@ -77,6 +83,7 @@ All money values are **integer cents** (`1599` = $15.99).
 | POST / PATCH / DELETE | `/api/admin/categories[/:id]` | Manage categories (a category can't be deleted while it still has items) |
 | POST / PATCH / DELETE | `/api/admin/items[/:id]` | Manage menu items. Sending `option_groups` replaces all of the item's options. |
 | PATCH | `/api/admin/options/:id` | Change one option, e.g. `{ "available": false }` or a new `price_delta_cents` |
+| GET / PATCH | `/api/admin/settings` | Store name (`{ "store_name": "..." }`) and whether hours are set |
 | PUT | `/api/admin/hours` | Replace the weekly schedule (an empty list means always open) |
 | GET / POST | `/api/admin/closures` | List closures / close for a day: `{ "date": "2026-12-25", "reason": "Christmas" }` |
 | DELETE | `/api/admin/closures/:date` | Remove a closure |
@@ -142,6 +149,7 @@ Open `https://YOUR-SERVER/staff` and sign in with `ADMIN_API_KEY`. The key is ke
 - **Orders**: New → Accepted → Making → Ready for collection, with one-tap buttons. Scheduled orders show their collection time. A sound plays when a new order arrives, after you've interacted with the page once (browsers block sound before that).
 - **WhatsApp**: chats that need a reply first. Reply from here, or hand the chat back to the bot.
 - **Sold out**: switch items or single options (e.g. "Avocado") off and on.
+- **Store**: change the store name, set opening hours for each day (with a second time range for split days), and add closed days such as public holidays.
 
 ## Loading your menu
 
@@ -198,7 +206,7 @@ Replacing groups gives the options new ids. To change a single option, such as m
 - **Scheduled orders**: send `"scheduled_for": "2026-11-21T18:30:00-05:00"` (an ISO date-time with a time zone). The time must be at least `PREP_TIME_MINUTES` from now, inside opening hours (and at least prep time after opening), and within `MAX_DAYS_AHEAD`. Customers can order for tomorrow while you're closed.
 - `GET /api/hours/slots` lists the times that will be accepted, so a checkout page can show a time picker.
 
-Set the weekly schedule (times are 24-hour, in `TIMEZONE`). Add two entries for one day to split it into shifts. A close time earlier than the open time means the shift runs past midnight:
+The easiest way to set hours is the staff page's **Store** tab. Through the API, set the weekly schedule like this (times are 24-hour, in `TIMEZONE`). Add two entries for one day to split it into shifts. A close time earlier than the open time means the shift runs past midnight:
 
 ```bash
 curl -X PUT localhost:3000/api/admin/hours \
@@ -270,6 +278,8 @@ src/
   whatsapp/bot.js     the WhatsApp ordering conversation
   whatsapp/client.js  sends WhatsApp messages (Meta Cloud API)
   import-menu.js   load a menu from a JSON file
+  settings.js      store name (random placeholder until renamed)
+  routes/settings.js  store name endpoints
 public/staff.html  staff page
 test/              end-to-end tests (node:test), including a simulated WhatsApp conversation
 ```

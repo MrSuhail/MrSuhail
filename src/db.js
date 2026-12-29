@@ -79,6 +79,12 @@ CREATE TABLE IF NOT EXISTS opening_hours (
   close_time  TEXT NOT NULL
 );
 
+-- Store-wide settings that staff can change (e.g. store_name).
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 -- Whole days the restaurant is closed (holidays etc.), as local 'YYYY-MM-DD'.
 CREATE TABLE IF NOT EXISTS closures (
   date   TEXT PRIMARY KEY,

@@ -3,7 +3,11 @@ const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 module.exports = {
   port: num(process.env.PORT, 3000),
   adminApiKey: process.env.ADMIN_API_KEY || 'change-me',
-  storeName: process.env.STORE_NAME || 'Our Restaurant',
+  /**
+   * Store name shown to customers. Leave unset to manage it from the staff page instead;
+   * a new install starts with a randomly generated placeholder name.
+   */
+  storeName: process.env.STORE_NAME || '',
   /** Symbol used when showing prices to customers (e.g. "R", "$"). */
   currencySymbol: process.env.CURRENCY_SYMBOL || '$',
 

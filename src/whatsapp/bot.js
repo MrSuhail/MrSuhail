@@ -11,6 +11,7 @@
 const { createOrderService } = require('../routes/orders');
 const { loadOptionGroups } = require('../options');
 const { localDate, addDays } = require('../hours');
+const { createSettings } = require('../settings');
 
 const GREETINGS = new Set(['hi', 'hello', 'hey', 'hiya', 'howzit', 'hallo', 'molo', 'sawubona', 'good morning', 'good afternoon', 'good evening', 'start', 'menu', 'order']);
 const STAFF_WORDS = new Set(['staff', 'help', 'agent', 'human', 'person', 'talk to staff']);
@@ -29,6 +30,7 @@ function createBot(db, config, client) {
   const svc = createOrderService(db, config);
   const { schedule } = svc;
   const tz = config.timezone;
+  const settings = createSettings(db, config);
   const MINUTE = 60_000;
 
   // ---------- formatting ----------
@@ -115,7 +117,7 @@ function createBot(db, config, client) {
     chat.data = {};
     save(chat);
     const name = chat.customer_name || chat.profile_name;
-    const greeting = intro ?? `Hi${name ? ` ${name.split(' ')[0]}` : ''}! 👋 Welcome to *${config.storeName}*.`;
+    const greeting = intro ?? `Hi${name ? ` ${name.split(' ')[0]}` : ''}! 👋 Welcome to *${settings.storeName()}*.`;
     const second = chat.cart.length
       ? { id: 'cart', title: `🛒 My cart (${chat.cart.reduce((n, l) => n + l.quantity, 0)})` }
       : { id: 'status', title: '📦 My order' };
@@ -134,7 +136,7 @@ function createBot(db, config, client) {
     chat.state = 'browsing';
     save(chat);
     const rows = cats.map((c) => ({ id: `cat:${c.id}`, title: c.name, description: c.description || `${c.n} item${c.n === 1 ? '' : 's'}` }));
-    return client.list(chat.phone, 'What are you in the mood for? Choose a section of the menu:', 'View menu', page(rows, pageNo, 'cats'), { header: config.storeName });
+    return client.list(chat.phone, 'What are you in the mood for? Choose a section of the menu:', 'View menu', page(rows, pageNo, 'cats'), { header: settings.storeName() });
   }
 
   async function showItems(chat, categoryId, pageNo = 0) {
@@ -347,7 +349,7 @@ function createBot(db, config, client) {
     const lines = q.lines.map((l) => `• ${describeLine(l)}`).join('\n');
     const time = whenValue === 'asap' ? `As soon as possible (about ${config.prepTimeMinutes} min)` : when(whenValue);
     return client.buttons(chat.phone,
-      `Please check your order:\n\n${lines}\n\n${totalsText(q)}\n\n👤 ${chat.customer_name}\n📍 Collect at ${config.storeName}\n🕒 ${time}`,
+      `Please check your order:\n\n${lines}\n\n${totalsText(q)}\n\n👤 ${chat.customer_name}\n📍 Collect at ${settings.storeName()}\n🕒 ${time}`,
       [
         { id: 'place', title: '✅ Place order' },
         { id: 'cart', title: '✏️ Change' },
@@ -524,7 +526,7 @@ function createBot(db, config, client) {
     switch (order.status) {
       case 'confirmed': return `👍 Your order ${code} is confirmed${order.scheduled_for ? ` for ${when(order.scheduled_for)}` : ''}.`;
       case 'preparing': return `👩‍🍳 We're making your order ${code} now.`;
-      case 'ready': return `🎉 Your order ${code} is ready for collection at ${config.storeName}!`;
+      case 'ready': return `🎉 Your order ${code} is ready for collection at ${settings.storeName()}!`;
       case 'completed': return `Thanks for your order! Enjoy 💚 Message us any time to order again.`;
       case 'cancelled': return `Your order ${code} has been cancelled. Reply *STAFF* if you have any questions.`;
       default: return null;

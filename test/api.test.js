@@ -3,11 +3,12 @@ const assert = require('node:assert/strict');
 const { openDatabase } = require('../src/db');
 const { createApp } = require('../src/app');
 const { seed } = require('../src/seed');
+const { setTestHours } = require('./helpers');
 
 const ADMIN = 'test-key';
 let server, base, db;
 
-// Tests run on a fixed clock in UTC. Seeded hours: Mon–Fri 07:30–18:30, Sat 08:00–17:00, Sun 09:00–15:00.
+// Tests run on a fixed clock in UTC. Test hours (helpers.js): Mon–Fri 07:30–18:30, Sat 08:00–17:00, Sun 09:00–15:00.
 const WED_1PM = Date.parse('2026-11-25T13:00:00Z');
 let clock = WED_1PM;
 const at = (iso) => { clock = Date.parse(iso); };
@@ -15,6 +16,7 @@ const at = (iso) => { clock = Date.parse(iso); };
 before(async () => {
   db = openDatabase(':memory:');
   seed(db);
+  setTestHours(db);
   const app = createApp(db, {
     adminApiKey: ADMIN, taxRateBps: 1000, deliveryFeeCents: 500, minDeliveryOrderCents: 1000,
     timezone: 'UTC', orderCutoffMinutes: 15, prepTimeMinutes: 20, slotIntervalMinutes: 15, maxDaysAhead: 7,
@@ -399,4 +401,29 @@ test('time zones and daylight saving are handled', () => {
   assert.equal(sched.slots('2026-11-01').at(-1), '2026-11-02T03:00:00.000Z');
   local.close();
   assert.throws(() => createSchedule(local, { timezone: 'Mars/Olympus' }), /Invalid TIMEZONE/);
+});
+
+// ---------- store settings ----------
+
+test('a new store gets a random placeholder name that staff can change', async () => {
+  const first = (await call('GET', '/api/store')).body.name;
+  assert.match(first, /^\S+ \S+ \S+$/);
+  assert.equal((await call('GET', '/api/store')).body.name, first, 'the name is kept, not regenerated');
+
+  const settings = await call('GET', '/api/admin/settings', undefined, { admin: true });
+  assert.equal(settings.body.store_name, first);
+  assert.equal(settings.body.hours_set, true);
+
+  const renamed = await call('PATCH', '/api/admin/settings', { store_name: 'Corner Café' }, { admin: true });
+  assert.equal(renamed.body.store_name, 'Corner Café');
+  assert.equal((await call('GET', '/api/store')).body.name, 'Corner Café');
+  assert.equal((await call('PATCH', '/api/admin/settings', { store_name: 'X' }, { admin: true })).status, 400);
+  assert.equal((await call('PATCH', '/api/admin/settings', { store_name: 'Nope' })).status, 401);
+});
+
+test('a fresh install has no opening hours until staff set them', () => {
+  const fresh = openDatabase(':memory:');
+  seed(fresh);
+  assert.equal(fresh.prepare('SELECT COUNT(*) AS n FROM opening_hours').get().n, 0);
+  fresh.close();
 });

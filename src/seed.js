@@ -29,12 +29,6 @@ const OPTIONS = {
   ],
 };
 
-// Store trading hours: [day_of_week (0 = Sunday), open, close]
-const HOURS = [
-  [1, '07:30', '18:30'], [2, '07:30', '18:30'], [3, '07:30', '18:30'], [4, '07:30', '18:30'], [5, '07:30', '18:30'],
-  [6, '08:00', '17:00'],
-  [0, '09:00', '15:00'],
-];
 
 const MENU = [
   {
@@ -80,8 +74,6 @@ function seed(db) {
         if (OPTIONS[name]) replaceOptionGroups(db, itemId, OPTIONS[name]);
       }
     });
-    const insertHours = db.prepare('INSERT INTO opening_hours (day_of_week, open_time, close_time) VALUES (?, ?, ?)');
-    for (const h of HOURS) insertHours.run(...h);
   });
 }
 

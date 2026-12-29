@@ -2,6 +2,7 @@ const config = require('./config');
 const { openDatabase } = require('./db');
 const { createApp } = require('./app');
 const { seedIfEmpty } = require('./seed');
+const { createSettings } = require('./settings');
 
 const db = openDatabase();
 if (seedIfEmpty(db)) console.log('Seeded database with a sample menu');
@@ -11,6 +12,10 @@ if (config.adminApiKey === 'change-me') {
 }
 
 const app = createApp(db);
+console.log(`Store name: ${createSettings(db, config).storeName()} (change it on the staff page)`);
+if (!db.prepare('SELECT COUNT(*) AS n FROM opening_hours').get().n) {
+  console.log('Opening hours are not set yet, so orders are accepted at any time. Set them on the staff page (Store tab).');
+}
 const { whatsapp } = app.locals;
 if (whatsapp.enabled) console.log('WhatsApp ordering is on (webhook: /webhooks/whatsapp)');
 else console.log(`WhatsApp ordering is off. To turn it on, set: ${whatsapp.missing.join(', ')}`);

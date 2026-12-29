@@ -77,6 +77,21 @@
   .chip { font-size: 13px; padding: 3px 9px; border-radius: 14px; }
   .chip.off { text-decoration: line-through; color: var(--muted); }
 
+  /* Store settings */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; max-width: 760px; }
+  .panel h2 { font-size: 16px; margin: 0 0 4px; }
+  .inline { display: flex; gap: 8px; flex-wrap: wrap; }
+  .inline input { flex: 1; min-width: 140px; width: auto; }
+  .day-row { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .day-name { width: 130px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .day-name input { width: auto; }
+  .shifts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; flex: 1; }
+  .shift { display: inline-flex; gap: 6px; align-items: center; }
+  .shift input { width: auto; padding: 6px 8px; }
+  button.link { border: none; background: none; color: var(--brand); padding: 4px 6px; }
+  button.link.danger { color: var(--danger); }
+  ul.plain { list-style: none; padding: 0; margin: 10px 0 0; }
+  ul.plain li { padding: 6px 0; border-bottom: 1px solid var(--line); }
   .login { max-width: 360px; margin: 12vh auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
   .login h1 { margin-top: 0; font-size: 20px; }
   .login button { margin-top: 10px; width: 100%; }
@@ -96,6 +111,7 @@
 
   let key = store.get('adminKey');
   let info = { store_name: 'Store', currency_symbol: '', timezone: undefined, enabled: false };
+  let settings = { hours_set: true };
   let tab = store.get('tab') || 'orders';
   let selectedChat = null;
   let seenPending = null;
@@ -146,14 +162,18 @@
   }
 
   async function start() {
-    try { info = await api('GET', '/api/admin/whatsapp/status'); } catch (e) { if (e.message !== 'unauthorized') logout(e.message); return; }
+    try {
+      info = await api('GET', '/api/admin/whatsapp/status');
+      settings = await api('GET', '/api/admin/settings');
+    } catch (e) { if (e.message !== 'unauthorized') logout(e.message); return; }
     document.title = `${info.store_name} · Staff`;
     $app.innerHTML = `<header>
-        <h1>${esc(info.store_name)}</h1>
+        <h1 id="store-title">${esc(info.store_name)}</h1>
         <nav>
           <button data-tab="orders">Orders <span id="b-orders"></span></button>
           <button data-tab="chats">WhatsApp <span id="b-chats"></span></button>
           <button data-tab="menu">Sold out</button>
+          <button data-tab="store">Store</button>
         </nav>
         <button id="logout" title="Sign out">Sign out</button>
       </header><main id="main"></main>`;
@@ -170,6 +190,7 @@
     if (t === 'orders') { main.innerHTML = '<div id="orders"></div>'; refreshOrders(); }
     if (t === 'chats') { main.innerHTML = '<div id="chats"></div>'; renderChatShell(); refreshChats(); }
     if (t === 'menu') { main.innerHTML = '<div id="menu"></div>'; renderMenu(); }
+    if (t === 'store') { main.innerHTML = '<div id="store"></div>'; renderStore(); }
   }
 
   // ---------- orders ----------
@@ -190,7 +211,8 @@
     const el = document.getElementById('orders');
     if (!el) return;
     const due = (o) => (o.scheduled_for ? Date.parse(o.scheduled_for) : Date.parse(o.created_at.replace(' ', 'T') + 'Z'));
-    el.innerHTML = `${info.enabled ? '' : `<div class="notice">WhatsApp ordering is off. Missing settings: ${esc(info.missing_settings.join(', '))}</div>`}
+    el.innerHTML = `${settings.hours_set ? '' : `<div class="notice"><strong>Opening hours aren't set yet</strong>, so customers can order at any time. <a href="#" id="set-hours">Set your hours</a></div>`}
+      ${info.enabled ? '' : `<div class="notice">WhatsApp ordering is off. Missing settings: ${esc(info.missing_settings.join(', '))}</div>`}
       <div class="board">${COLUMNS.map(([status, title, actions]) => {
         const list = data.filter((o) => o.status === status).sort((a, b) => due(a) - due(b));
         return `<section class="col"><h2>${title} (${list.length})</h2>${list.map((o) => orderCard(o, actions)).join('') || '<p class="muted">None</p>'}</section>`;
@@ -201,6 +223,8 @@
       try { await api('PATCH', `/api/admin/orders/${b.dataset.order}/status`, { status: b.dataset.status }); } catch (e) { alert(e.message); }
       refreshOrders();
     }));
+    const setHours = document.getElementById('set-hours');
+    if (setHours) setHours.onclick = (e) => { e.preventDefault(); show('store'); };
     el.querySelectorAll('[data-chat]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); selectedChat = a.dataset.chat; show('chats'); }));
   }
 
@@ -287,6 +311,113 @@
       box.appendChild(div);
     }
     if (scroll || (atBottom && data.messages.length)) box.scrollTop = box.scrollHeight;
+  }
+
+  // ---------- store: name, opening hours, closed days ----------
+  const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const cap = (d) => d[0].toUpperCase() + d.slice(1);
+
+  async function renderStore() {
+    const el = document.getElementById('store');
+    let hours, closures;
+    try {
+      [settings, hours, closures] = await Promise.all([
+        api('GET', '/api/admin/settings'), api('GET', '/api/hours'), api('GET', '/api/admin/closures'),
+      ]);
+    } catch (e) { el.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    // Working copy of the weekly schedule: day -> [[open, close], ...]
+    const week = Object.fromEntries(DAYS.map((d) => [d, hours.weekly.filter((h) => h.day === d).map((h) => [h.open, h.close])]));
+
+    el.innerHTML = `
+      <section class="panel">
+        <h2>Store name</h2>
+        <p class="muted">Shown to customers on WhatsApp.</p>
+        <form id="name-form" class="inline">
+          <input id="store-name" maxlength="80" value="${esc(settings.store_name)}" ${settings.store_name_from_env ? 'disabled' : ''}>
+          <button class="primary" ${settings.store_name_from_env ? 'disabled' : ''}>Save</button>
+        </form>
+        ${settings.store_name_from_env ? '<p class="muted">Set by STORE_NAME on the server.</p>' : ''}
+        <p id="name-msg" class="muted"></p>
+      </section>
+
+      <section class="panel">
+        <h2>Opening hours</h2>
+        <p class="muted">Times are in ${esc(settings.timezone)}. Leave a day unticked if you're closed. Add a second time range for a split day (e.g. lunch and dinner). A closing time earlier than the opening time runs past midnight.</p>
+        ${settings.hours_set ? '' : '<div class="notice">No hours saved yet, so orders are accepted at any time.</div>'}
+        <div id="week"></div>
+        <div class="actions" style="margin-top:10px"><button class="primary" id="save-hours">Save opening hours</button></div>
+        <p id="hours-msg" class="muted"></p>
+      </section>
+
+      <section class="panel">
+        <h2>Closed days</h2>
+        <p class="muted">Public holidays and other days you're closed all day.</p>
+        <form id="closure-form" class="inline">
+          <input type="date" id="closure-date" required>
+          <input id="closure-reason" placeholder="Reason (optional)" maxlength="200">
+          <button class="primary">Add</button>
+        </form>
+        <ul id="closures" class="plain"></ul>
+      </section>`;
+
+    const renderWeek = () => {
+      document.getElementById('week').innerHTML = DAYS.map((d) => `
+        <div class="day-row">
+          <label class="day-name"><input type="checkbox" data-open="${d}" ${week[d].length ? 'checked' : ''}> ${cap(d)}</label>
+          <div class="shifts">${week[d].length ? week[d].map(([o, c], i) => `
+            <span class="shift">
+              <input type="time" value="${o}" data-day="${d}" data-i="${i}" data-k="0" aria-label="${cap(d)} opens">
+              –
+              <input type="time" value="${c}" data-day="${d}" data-i="${i}" data-k="1" aria-label="${cap(d)} closes">
+              ${week[d].length > 1 ? `<button type="button" class="link" data-rm="${d}" data-i="${i}" aria-label="Remove">✕</button>` : ''}
+            </span>`).join('') + `<button type="button" class="link" data-add="${d}">+ add time range</button>` : '<span class="muted">Closed</span>'}
+          </div>
+        </div>`).join('');
+      const w = document.getElementById('week');
+      w.querySelectorAll('[data-open]').forEach((cb) => (cb.onchange = () => { week[cb.dataset.open] = cb.checked ? [['09:00', '17:00']] : []; renderWeek(); }));
+      w.querySelectorAll('input[type=time]').forEach((inp) => (inp.onchange = () => { week[inp.dataset.day][+inp.dataset.i][+inp.dataset.k] = inp.value; }));
+      w.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => { week[b.dataset.add].push(['17:00', '21:00']); renderWeek(); }));
+      w.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { week[b.dataset.rm].splice(+b.dataset.i, 1); renderWeek(); }));
+    };
+    renderWeek();
+
+    document.getElementById('save-hours').onclick = async () => {
+      const msg = document.getElementById('hours-msg');
+      const weekly = DAYS.flatMap((d) => week[d].map(([open, close]) => ({ day: d, open, close })));
+      if (!weekly.length && !confirm('No days are ticked. Saving this means orders are accepted at any time. Continue?')) return;
+      try {
+        await api('PUT', '/api/admin/hours', { weekly });
+        settings.hours_set = weekly.length > 0;
+        msg.className = 'muted'; msg.textContent = 'Saved ✓';
+      } catch (e) { msg.className = 'error'; msg.textContent = e.message; }
+    };
+
+    document.getElementById('name-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('name-msg');
+      try {
+        settings = await api('PATCH', '/api/admin/settings', { store_name: document.getElementById('store-name').value.trim() });
+        info.store_name = settings.store_name;
+        document.getElementById('store-title').textContent = settings.store_name;
+        document.title = `${settings.store_name} · Staff`;
+        msg.className = 'muted'; msg.textContent = 'Saved ✓';
+      } catch (err) { msg.className = 'error'; msg.textContent = err.message; }
+    };
+
+    const list = document.getElementById('closures');
+    list.innerHTML = closures.data.map((c) => `<li><strong>${esc(c.date)}</strong> ${esc(c.reason)} <button class="link danger" data-del="${esc(c.date)}">Remove</button></li>`).join('')
+      || '<li class="muted">None</li>';
+    list.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      try { await api('DELETE', `/api/admin/closures/${b.dataset.del}`); } catch (e) { alert(e.message); }
+      renderStore();
+    }));
+    document.getElementById('closure-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('POST', '/api/admin/closures', { date: document.getElementById('closure-date').value, reason: document.getElementById('closure-reason').value.trim() });
+      } catch (err) { alert(err.message); }
+      renderStore();
+    };
   }
 
   // ---------- menu (sold out switches) ----------

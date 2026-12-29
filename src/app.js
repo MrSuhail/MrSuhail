@@ -8,6 +8,7 @@ const { publicMenuRouter, adminMenuRouter } = require('./routes/menu');
 const { publicOrdersRouter, adminOrdersRouter } = require('./routes/orders');
 const { publicHoursRouter, adminHoursRouter } = require('./routes/hours');
 const { createWhatsApp } = require('./routes/whatsapp');
+const { publicSettingsRouter, adminSettingsRouter } = require('./routes/settings');
 
 /**
  * Builds the Express app. `overrides` replaces config values (used by tests);
@@ -40,6 +41,7 @@ function createApp(db, overrides = {}) {
   app.use('/api', publicMenuRouter(db));
   app.use('/api', publicOrdersRouter(db, config));
   app.use('/api', publicHoursRouter(db, config));
+  app.use('/api', publicSettingsRouter(db, config));
 
   const admin = express.Router();
   admin.use(requireAdmin(config.adminApiKey));
@@ -47,6 +49,7 @@ function createApp(db, overrides = {}) {
   admin.use(adminOrdersRouter(db, config));
   admin.use(adminHoursRouter(db, config));
   admin.use(whatsapp.admin);
+  admin.use(adminSettingsRouter(db, config));
   app.use('/api/admin', admin);
 
   app.use((_req, _res, next) => next(new HttpError(404, 'Route not found')));

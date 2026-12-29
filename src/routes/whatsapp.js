@@ -4,6 +4,7 @@ const { validate } = require('../validate');
 const { HttpError, notFound, conflict } = require('../errors');
 const { createWhatsAppClient } = require('../whatsapp/client');
 const { createBot } = require('../whatsapp/bot');
+const { createSettings } = require('../settings');
 
 const REQUIRED = [
   ['token', 'WHATSAPP_TOKEN'],
@@ -121,7 +122,7 @@ function createWhatsApp(db, config, { fetch } = {}) {
   admin.get('/whatsapp/status', (_req, res) => {
     res.json({
       enabled, missing_settings: missing,
-      store_name: config.storeName, currency_symbol: config.currencySymbol, timezone: config.timezone,
+      store_name: createSettings(db, config).storeName(), currency_symbol: config.currencySymbol, timezone: config.timezone,
     });
   });
 

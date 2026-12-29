@@ -4,12 +4,13 @@ const crypto = require('node:crypto');
 const { openDatabase } = require('../src/db');
 const { createApp } = require('../src/app');
 const { seed } = require('../src/seed');
+const { setTestHours } = require('./helpers');
 
 const ADMIN = 'test-key';
 const SECRET = 'app-secret';
 const PHONE = '27821234567';
 let server, base, db, app;
-let clock = Date.parse('2026-11-25T13:00:00Z'); // Wednesday 1pm (UTC; seeded hours Mon–Fri 07:30–18:30)
+let clock = Date.parse('2026-11-25T13:00:00Z'); // Wednesday 1pm (UTC; test hours Mon–Fri 07:30–18:30)
 
 // Fake WhatsApp API: records everything the bot sends.
 let sent = [];
@@ -32,6 +33,7 @@ const idFor = (m, title) => {
 before(async () => {
   db = openDatabase(':memory:');
   seed(db);
+  setTestHours(db);
   app = createApp(db, {
     adminApiKey: ADMIN, timezone: 'UTC', storeName: 'Test Store', currencySymbol: 'R',
     taxRateBps: 1500, pricesIncludeTax: true, prepTimeMinutes: 20, orderCutoffMinutes: 15, slotIntervalMinutes: 15, maxDaysAhead: 7,
